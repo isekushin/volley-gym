@@ -4,7 +4,7 @@
   var MON = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
   var DOW = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
 
-  var state = { tab: "train", wid: "", open: {}, more: {}, confirm: false, running: false, left: 0, end: 0 };
+  var state = { tab: "train", wid: "", open: {}, more: {}, vis: {}, confirm: false, running: false, left: 0, end: 0 };
   var done = loadDone();
   var timerId = null;
 
@@ -81,6 +81,33 @@
     return h + "</div>";
   }
 
+
+  // ---- картинки упражнения: фото-анимация и карта мышц ----
+  var CREDIT = "https://github.com/yuhonas/free-exercise-db";
+  function visBlock(id, k) {
+    var m = (typeof MEDIA === "object" && MEDIA[id]) || null;
+    if (!m) return "";
+    var open = !!state.vis[k];
+    var thumb = m.img
+      ? '<img class="vt" src="assets/ex/' + m.img + '-t.webp" width="56" height="56" loading="lazy" decoding="async" alt="">'
+      : '<span class="vt vm">' + BODY.mini(m.p, m.s) + '</span>';
+    var h = '<button class="vbtn" data-act="vis" data-k="' + k + '" aria-expanded="' + open + '">' + thumb +
+      '<span class="vtx"><b>' + (m.img ? "Как выполнять и какие мышцы" : "Какие мышцы работают") + '</b><span class="dim small">' +
+      (m.img ? "Фото-анимация и карта мышц" : "Карта мышц, фото для этого упражнения нет") + '</span></span><span class="arr">' + (open ? "▲" : "▼") + '</span></button>';
+    if (open) {
+      h += '<div class="vpanel">';
+      if (m.img) {
+        h += '<div class="anim"><img class="f0" src="assets/ex/' + m.img + '-0.webp" loading="lazy" decoding="async" alt="Начало упражнения"><img class="f1" src="assets/ex/' + m.img + '-1.webp" loading="lazy" decoding="async" alt="Конец упражнения"></div>';
+        h += '<div class="dim tiny" style="margin:6px 0 10px">Начало и конец движения.' + (m.note ? " " + esc(m.note) : "") + ' Фото: free-exercise-db.</div>';
+      } else if (m.note) {
+        h += '<div class="dim tiny" style="margin-bottom:8px">' + esc(m.note) + '</div>';
+      }
+      h += BODY.render(m.p, m.s);
+      h += '</div>';
+    }
+    return h;
+  }
+
   function renderWorkout(w) {
     var c = countFor(w), start = 0;
     var h = '<button class="ghost" style="margin:14px 0 10px" data-act="back">← Все тренировки</button>';
@@ -118,7 +145,8 @@
             }
           }
           h += '</div><div class="cue">' + esc(ex.cue) + '</div>';
-          h += '<button class="ghost full" data-act="more" data-k="' + mKey + '">' + (state.more[mKey] ? "Скрыть ▲" : "Зачем и чем заменить ▼") + '</button>';
+          h += visBlock(item.id, mKey);
+          h += '<button class="ghost full" style="margin-top:8px" data-act="more" data-k="' + mKey + '">' + (state.more[mKey] ? "Скрыть ▲" : "Зачем и чем заменить ▼") + '</button>';
           if (state.more[mKey]) {
             h += '<div style="margin-top:10px"><div style="margin-bottom:8px"><b style="color:' + C.tur + '">Зачем: </b>' + esc(ex.why) + '</div>' +
               '<div><b style="color:' + C.org + '">Чем заменить: </b>' + esc(ex.alt) + '</div></div>';
@@ -204,6 +232,8 @@
     SOURCES.forEach(function (s) {
       h += '<a class="src" href="' + esc(s.href) + '" target="_blank" rel="noopener noreferrer"><div style="font-weight:700">' + esc(s.t) + ' →</div><div class="dim small">' + esc(s.d) + '</div></a>';
     });
+    h += '<h2 class="s">Иллюстрации</h2><div class="quote t">Фото упражнений взяты из открытой базы free-exercise-db (общественное достояние, лицензия Unlicense). Карты мышц нарисованы специально для этого сайта. Если для упражнения нет подходящего фото, показана только карта мышц; у ближайших аналогов под фото есть пометка.</div>';
+    h += '<a class="src" href="' + CREDIT + '" target="_blank" rel="noopener noreferrer"><div style="font-weight:700">free-exercise-db: фото упражнений →</div><div class="dim small">Автор базы: Yuhonas, лицензия Unlicense</div></a>';
     h += '<div class="dim tiny" style="margin-top:14px">Цвета: бирюзовый и оранжевый взяты из логотипа DDX Fitness, изумрудный подобран рядом по описанию палитры на сайте агентства LINII. Сделано Grok Bot, 8 декабря.</div>';
     return h;
   }
@@ -224,7 +254,7 @@
   }
 
   function openWorkout(id) {
-    state.tab = "train"; state.wid = id; state.open = {}; state.open[id + ":0"] = true; state.more = {}; state.confirm = false;
+    state.tab = "train"; state.wid = id; state.open = {}; state.open[id + ":0"] = true; state.more = {}; state.vis = {}; state.confirm = false;
     render(); window.scrollTo(0, 0);
   }
 
@@ -237,6 +267,7 @@
     else if (a === "back") { state.wid = ""; render(); window.scrollTo(0, 0); }
     else if (a === "blk") { state.open[d.k] = !state.open[d.k]; render(); }
     else if (a === "more") { state.more[d.k] = !state.more[d.k]; render(); }
+    else if (a === "vis") { var y0 = window.scrollY; state.vis[d.k] = !state.vis[d.k]; render(); window.scrollTo(0, y0); }
     else if (a === "rest") startRest(Number(d.s));
     else if (a === "add") addRest(30);
     else if (a === "stop") stopRest();

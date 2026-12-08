@@ -64,3 +64,28 @@ button.sess{cursor:pointer;min-height:64px}
 .calbox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
 iframe.cal{width:100%;height:520px;border:1px solid var(--line);border-radius:14px;background:#000;margin:6px 0 10px}
 .chiprow{display:flex;flex-wrap:wrap;gap:8px}
+
+.vbtn{width:100%;display:flex;align-items:center;gap:12px;text-align:left;min-height:64px;margin-bottom:0;padding:4px 10px 4px 4px;border-radius:12px;border:1px solid var(--line);background:var(--card);cursor:pointer;color:var(--text)}
+.vbtn .vtx{flex:1;display:flex;flex-direction:column;line-height:1.25}
+.vt{width:56px;height:56px;border-radius:9px;object-fit:cover;background:#000;flex:none;display:block}
+.vt.vm{display:flex;align-items:center;justify-content:center;background:var(--bg);border:1px solid var(--line);overflow:hidden}
+.vt.vm .bv{height:52px;width:auto}
+.vpanel{background:var(--card);border:1px solid var(--line);border-top:none;border-radius:0 0 12px 12px;padding:10px;margin-top:-4px;margin-bottom:0}
+.anim{position:relative;width:100%;height:240px;background:#000;border-radius:10px;overflow:hidden}
+.anim img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.anim .f1{animation:vflip 1.6s infinite steps(1,end)}
+@keyframes vflip{0%{opacity:0}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.anim .f1{animation:none;opacity:0}}
+.mapw{display:flex;gap:8px;justify-content:center}
+.mapv{flex:1;max-width:190px;text-align:center}
+.mapv .cap{font-size:13px;font-weight:700;color:var(--dim);margin-bottom:2px;letter-spacing:.5px;text-transform:uppercase}
+.bv{width:100%;height:auto;max-height:300px;display:block}
+.bv .b{fill:#1B2E33;stroke:#2d474e;stroke-width:.5}
+.bv .m0{fill:#223a40;stroke:#2d474e;stroke-width:.3}
+.bv .mp{fill:#FF7D20}
+.bv .ms{fill:#FF7D20;fill-opacity:.5}
+.leg{margin-top:8px;font-size:15px;line-height:1.35}
+.leg>div{margin-bottom:4px}
+.dot{display:inline-block;width:11px;height:11px;border-radius:50%;margin-right:6px;background:#FF7D20}
+.dot.s{opacity:.5}
+.vbtn[aria-expanded="true"]{border-radius:12px 12px 0 0}

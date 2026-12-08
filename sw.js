@@ -1,6 +1,6 @@
 // Минимальный service worker: кэш файлов сайта, чтобы страница открывалась без сети.
-const CACHE = "zal-v1";
-const FILES = ["./", "index.html", "style.css", "config.js", "data.js", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png"];
+const CACHE = "zal-v2";
+const FILES = ["./", "index.html", "style.css", "config.js", "data.js", "media.js", "body.js", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png"];
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
