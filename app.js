@@ -113,6 +113,7 @@
     var h = '<button class="ghost" style="margin:14px 0 10px" data-act="back">← Все тренировки</button>';
     h += '<div class="tag" style="--ac:' + w.accent + '">' + esc(w.tag) + '</div><div class="wtitle">' + esc(w.title) + '</div>';
     h += '<div class="dim" style="margin:4px 0 12px">' + esc(w.sub) + ' · 90 минут · отмечено ' + c.ok + ' из ' + c.total + '</div>';
+    h += '<div style="margin-bottom:12px">' + diaryLink(diaryDate(w.id), "gym", w.id) + '</div>';
     h += '<div class="bar">' + w.blocks.map(function (blk, b) { return '<div style="flex:' + blk.min + ';background:' + blockColor(blk, b) + '"></div>'; }).join("") + '</div>';
     h += '<div class="dim tiny" style="margin-bottom:14px">Зелёные: разминка и заминка. Цветные: основные блоки.</div>';
     h += '<div class="row" style="margin-bottom:14px"><span class="dim" style="font-weight:700">Отдых:</span>' +
@@ -177,12 +178,26 @@
     return h;
   }
 
+  // дата для записи: ближайшая плановая сессия этой тренировки не позже сегодняшнего дня, иначе сегодня
+  function diaryDate(wid) {
+    var t = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10), best = t;
+    GYM.forEach(function (x) { if (x.workout === wid && x.date === t) best = x.date; });
+    return best;
+  }
   function dayMs(d) { var p = d.split("-").map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); }
   function dayLabel(d) { var dt = new Date(dayMs(d)); return DOW[dt.getUTCDay()] + " " + dt.getUTCDate() + " " + MON[dt.getUTCMonth()]; }
   function weekLabel(d) {
     var ms = dayMs(d), wd = new Date(ms).getUTCDay();
     var a = new Date(ms - ((wd + 6) % 7) * 86400000), b = new Date(ms - ((wd + 6) % 7) * 86400000 + 6 * 86400000);
     return "Неделя " + a.getUTCDate() + (a.getUTCMonth() !== b.getUTCMonth() ? " " + MON[a.getUTCMonth()] : "") + "–" + b.getUTCDate() + " " + MON[b.getUTCMonth()];
+  }
+
+
+  // кнопка «записать результаты / открыть запись» под событием
+  function diaryLink(date, kind, ref) {
+    var has = Diary.has(date, kind, ref);
+    return '<button class="dlink' + (has ? " has" : "") + '" data-dact="ev" data-d="' + date + '" data-kind="' + kind + '" data-ref="' + ref + '">' +
+      (has ? "✓ Есть запись в дневнике · открыть" : "📝 Записать результаты в дневник") + '</button>';
   }
 
   function renderCal() {
@@ -219,6 +234,7 @@
           (x.workout ? '<div style="color:' + C.em + ';font-weight:800;margin-top:4px">Открыть тренировку →</div>' : '') + '</div>';
         if (x.workout) h += '<button class="sess' + (isNext ? " next" : "") + '" data-act="openw" data-id="' + x.workout + '">' + inner + '</button>';
         else h += '<div class="sess' + (isNext ? " next" : "") + '">' + inner + '</div>';
+        h += diaryLink(x.date, "gym", x.workout || "");
       });
       h += '<div class="dim tiny" style="margin-top:14px">Зал расставлен по правилам со вкладки «Неделя»: ноги и плио не ближе 48 часов до игры, верх не ближе 24, без зала по средам и в дни игр.</div>';
     }
@@ -245,10 +261,11 @@
     if (state.tab === "train") { var w = find(state.wid); body = w ? renderWorkout(w) : renderList(); }
     else if (state.tab === "week") body = renderWeek();
     else if (state.tab === "cal") body = renderCal();
+    else if (state.tab === "diary") body = Diary.html();
     else body = renderInfo();
     document.getElementById("app").innerHTML =
       '<div class="head"><div class="wrap"><div class="brand"><span class="o">DDX</span> <span class="t">FITNESS</span></div><div class="h1">Зал для волейболиста</div></div>' +
-      '<div class="wrap tabs">' + tabBtn("train", "Тренировки") + tabBtn("week", "Неделя") + tabBtn("cal", "Календарь занятий") + tabBtn("info", "Основа") + '</div></div>' +
+      '<div class="wrap tabs">' + tabBtn("train", "Тренировки") + tabBtn("week", "Неделя") + tabBtn("cal", "Календарь") + tabBtn("diary", "Дневник") + tabBtn("info", "Основа") + '</div></div>' +
       '<div id="timer"></div><div class="wrap">' + body + '</div>';
     renderTimer();
   }
@@ -262,7 +279,7 @@
     var t = e.target.closest ? e.target.closest("[data-act]") : null;
     if (!t) return;
     var a = t.getAttribute("data-act"), d = t.dataset;
-    if (a === "tab") { state.tab = d.id; render(); window.scrollTo(0, 0); }
+    if (a === "tab") { Diary.stop(); state.tab = d.id; render(); window.scrollTo(0, 0); }
     else if (a === "openw") openWorkout(d.id);
     else if (a === "back") { state.wid = ""; render(); window.scrollTo(0, 0); }
     else if (a === "blk") { state.open[d.k] = !state.open[d.k]; render(); }
@@ -287,6 +304,10 @@
     }
   });
 
+  Diary.setHooks({
+    rerender: function (top) { var y = window.scrollY; render(); window.scrollTo(0, top === true ? 0 : y); },
+    goTab: function () { state.tab = "diary"; state.wid = ""; render(); window.scrollTo(0, 0); }
+  });
   render();
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
