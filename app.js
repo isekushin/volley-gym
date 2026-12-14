@@ -113,7 +113,8 @@
     var h = '<button class="ghost" style="margin:14px 0 10px" data-act="back">← Все тренировки</button>';
     h += '<div class="tag" style="--ac:' + w.accent + '">' + esc(w.tag) + '</div><div class="wtitle">' + esc(w.title) + '</div>';
     h += '<div class="dim" style="margin:4px 0 12px">' + esc(w.sub) + ' · 90 минут · отмечено ' + c.ok + ' из ' + c.total + '</div>';
-    h += '<div style="margin-bottom:12px">' + diaryLink(diaryDate(w.id), "gym", w.id) + '</div>';
+    var dd = diaryDate(w.id);
+    h += '<div style="margin-bottom:12px">' + diaryLink(dd.date, "gym", w.id, dd.evId) + '</div>';
     h += '<div class="bar">' + w.blocks.map(function (blk, b) { return '<div style="flex:' + blk.min + ';background:' + blockColor(blk, b) + '"></div>'; }).join("") + '</div>';
     h += '<div class="dim tiny" style="margin-bottom:14px">Зелёные: разминка и заминка. Цветные: основные блоки.</div>';
     h += '<div class="row" style="margin-bottom:14px"><span class="dim" style="font-weight:700">Отдых:</span>' +
@@ -178,10 +179,10 @@
     return h;
   }
 
-  // дата для записи: ближайшая плановая сессия этой тренировки не позже сегодняшнего дня, иначе сегодня
+  // дата для записи: сегодняшняя сессия зала с этой тренировкой в календаре (если вошли в Google), иначе просто сегодня
   function diaryDate(wid) {
-    var t = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10), best = t;
-    GYM.forEach(function (x) { if (x.workout === wid && x.date === t) best = x.date; });
+    var t = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10), best = { date: t, evId: "" };
+    Cal.forDate(t).forEach(function (x) { if (x.kind === "gym" && x.workout === wid) best = { date: t, evId: x.id }; });
     return best;
   }
   function dayMs(d) { var p = d.split("-").map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); }
@@ -194,49 +195,48 @@
 
 
   // кнопка «записать результаты / открыть запись» под событием
-  function diaryLink(date, kind, ref) {
-    var has = Diary.has(date, kind, ref);
-    return '<button class="dlink' + (has ? " has" : "") + '" data-dact="ev" data-d="' + date + '" data-kind="' + kind + '" data-ref="' + ref + '">' +
+  function diaryLink(date, kind, ref, evId) {
+    var has = Diary.has(date, kind, ref, evId || "");
+    return '<button class="dlink' + (has ? " has" : "") + '" data-dact="ev" data-d="' + date + '" data-kind="' + kind + '" data-ref="' + ref + '" data-evid="' + esc(evId || "") + '">' +
       (has ? "✓ Есть запись в дневнике · открыть" : "📝 Записать результаты в дневник") + '</button>';
   }
 
+  var KLAB = { gym: ["ЗАЛ", C.em], team: ["ТРЕНИРОВКА", C.tur], game: ["ИГРА", C.org], other: ["СОБЫТИЕ", C.dim] };
   function renderCal() {
     var h = '<h2>Календарь занятий</h2>';
-    var id = (typeof CALENDAR_ID === "string") ? CALENDAR_ID : "PENDING";
-    if (id === "PENDING" || id === "") {
-      h += '<div class="calbox"><b>Календарь подключается</b><div class="dim small">Пока здесь только запланированные сессии зала из списка ниже.</div></div>';
-    } else {
-      var enc = encodeURIComponent(id);
-      var src = "https://calendar.google.com/calendar/embed?src=" + enc + "&ctz=Europe%2FMoscow&mode=AGENDA&showTitle=0&showPrint=0&showCalendars=0&bgcolor=%23000000";
-      h += '<div class="dim small">Игры, тренировки команды и зал. Время московское.</div>';
-      h += '<iframe class="cal" title="Календарь Волейбол" loading="lazy" src="' + esc(src) + '"></iframe>';
-      h += '<a class="ghost pri full" target="_blank" rel="noopener" href="https://calendar.google.com/calendar/r?cid=' + enc + '">Открыть в Google Календаре</a>';
-      h += '<div class="dim tiny" style="margin-top:10px">Календарь приватный: он виден только если в браузере выполнен вход в Google-аккаунт владельца. Иначе окно будет пустым или попросит войти.</div>';
-    }
+    h += '<div class="dim small">Игры, тренировки команды и зал из закрытого Google-календаря «' + esc(Cal.calendarName) + '». Время московское.</div>';
+    h += Cal.html(false);
     var nowD = new Date(Date.now() + 3 * 3600000);
     var today = nowD.toISOString().slice(0, 10), hm = nowD.toISOString().slice(11, 16);
-    var list = GYM.filter(function (x) { return x.date >= today; }).sort(function (a, b) { return (a.date + a.start) < (b.date + b.start) ? -1 : 1; });
+    var list = Cal.events().filter(function (x) { return x.date >= today; });
     if (list.length) {
       var nextIdx = -1;
-      for (var n = 0; n < list.length; n++) if (list[n].date > today || list[n].end >= hm) { nextIdx = n; break; }
-      h += '<h2 class="s">Сессии зала по плану</h2><div class="dim small" style="margin-bottom:6px">Резервный список, он не зависит от интернета. Время московское.</div>';
+      for (var n = 0; n < list.length; n++) if (list[n].date > today || !list[n].end || list[n].end >= hm) { nextIdx = n; break; }
       var last = "";
       list.forEach(function (x, i) {
         var wl = weekLabel(x.date);
         if (wl !== last) h += '<div class="wk">' + esc(wl) + '</div>';
         last = wl;
-        var isNext = i === nextIdx, isToday = x.date === today;
-        var inner = '<div style="min-width:76px"><div style="font-weight:900;font-size:18px;line-height:1.2">' + esc(dayLabel(x.date)) + '</div><div class="dim small">' + x.start + '–' + x.end + '</div></div>' +
-          '<div style="flex:1"><div class="row" style="gap:6px;margin-bottom:4px"><span class="kind" style="background:' + C.em + ';color:' + C.onTur + '">ЗАЛ</span>' +
+        var isNext = i === nextIdx, isToday = x.date === today, kl = KLAB[x.kind] || KLAB.other;
+        var time = x.start ? x.start + (x.end ? '–' + x.end : '') : 'весь день';
+        var inner = '<div style="min-width:76px"><div style="font-weight:900;font-size:18px;line-height:1.2">' + esc(dayLabel(x.date)) + '</div><div class="dim small">' + time + '</div></div>' +
+          '<div style="flex:1"><div class="row" style="gap:6px;margin-bottom:4px"><span class="kind" style="background:' + kl[1] + ';color:' + C.onTur + '">' + kl[0] + '</span>' +
+          (x.tour ? '<span class="kind" style="border:1px solid ' + kl[1] + ';color:' + kl[1] + '">' + esc(x.tour.toUpperCase()) + '</span>' : '') +
           (isToday ? '<span class="kind" style="background:' + C.text + ';color:' + C.bg + '">СЕГОДНЯ</span>' : '') +
           (isNext ? '<span class="kind" style="border:1px solid ' + C.org + ';color:' + C.org + '">СЛЕДУЮЩЕЕ</span>' : '') + '</div>' +
-          '<div style="font-weight:800;font-size:18px;line-height:1.25">' + esc(x.title) + '</div><div class="dim small">' + esc(x.place) + '</div>' +
+          '<div style="font-weight:800;font-size:18px;line-height:1.25">' + esc(x.kind === "gym" ? "Зал: " + x.title : x.title) + '</div><div class="dim small">' + esc(x.place) + '</div>' +
           (x.workout ? '<div style="color:' + C.em + ';font-weight:800;margin-top:4px">Открыть тренировку →</div>' : '') + '</div>';
         if (x.workout) h += '<button class="sess' + (isNext ? " next" : "") + '" data-act="openw" data-id="' + x.workout + '">' + inner + '</button>';
         else h += '<div class="sess' + (isNext ? " next" : "") + '">' + inner + '</div>';
-        h += diaryLink(x.date, "gym", x.workout || "");
+        h += diaryLink(x.date, x.kind, x.ref || "", x.id);
       });
-      h += '<div class="dim tiny" style="margin-top:14px">Зал расставлен по правилам со вкладки «Неделя»: ноги и плио не ближе 48 часов до игры, верх не ближе 24, без зала по средам и в дни игр.</div>';
+      h += '<div class="dim tiny" style="margin-top:14px">Зал расставлен по правилам со вкладки «Неделя»: ноги и плио не ближе 48 часов до игры, верх не ближе 24, без зала в дни игр.</div>';
+    } else if (Cal.configured() && Cal.events().length) {
+      h += '<div class="dim small" style="margin:12px 0">Ближайших событий в календаре нет.</div>';
+    }
+    if (Cal.configured()) {
+      var cid = Cal.calId();
+      if (cid) h += '<a class="ghost pri full" style="margin-top:12px" target="_blank" rel="noopener" href="https://calendar.google.com/calendar/r?cid=' + encodeURIComponent(cid) + '">Открыть в Google Календаре</a>';
     }
     return h;
   }
@@ -308,7 +308,11 @@
     rerender: function (top) { var y = window.scrollY; render(); window.scrollTo(0, top === true ? 0 : y); },
     goTab: function () { state.tab = "diary"; state.wid = ""; render(); window.scrollTo(0, 0); }
   });
+  Cal.onChange(function () {
+    if (state.tab === "cal" || (state.tab === "diary" && Diary.view() === "cal")) { var y = window.scrollY; render(); window.scrollTo(0, y); }
+  });
   render();
+  Cal.init();
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
   }

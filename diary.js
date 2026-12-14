@@ -57,28 +57,38 @@ var Diary = (function () {
 
   // ---------- события дня ----------
   function eventsFor(d) {
-    var ev = [];
-    GYM.forEach(function (x) { if (x.date === d) ev.push({ kind: "gym", ref: x.workout || "", title: "Зал: " + x.title, time: x.start + "–" + x.end, place: x.place }); });
-    GAMES.forEach(function (g) { if (g.date === d) ev.push({ kind: "game", ref: "g" + g.date, title: g.title, time: g.start + "–" + g.end, place: g.tour + " · " + g.place }); });
-    if (dowOf(d) === TEAM.dow) ev.push({ kind: "team", ref: "", title: TEAM.title, time: TEAM.start + "–" + TEAM.end, place: TEAM.place });
-    ev.sort(function (a, b) { return a.time < b.time ? -1 : 1; });
-    return ev;
+    // события берутся из закрытого Google-календаря (cal.js); в файлах сайта расписания нет
+    return Cal.forDate(d).map(function (x) {
+      var time = x.start ? x.start + (x.end ? "–" + x.end : "") : "весь день";
+      return { kind: x.kind, ref: x.ref || "", evId: x.id, title: x.kind === "gym" ? "Зал: " + x.title : x.title, time: time, place: (x.tour ? x.tour + " · " : "") + x.place, snap: { title: x.title, place: x.place, tour: x.tour || "" } };
+    });
   }
-  function entriesAt(d, kind, ref) {
-    return entries().filter(function (e) { return e.date === d && e.kind === kind && (e.ref || "") === (ref || ""); }).sort(function (a, b) { return a.created - b.created; });
+  // Новые записи привязаны к id события Google (evId). Старые (без evId) ищутся по дате, типу и ref, как раньше.
+  function entriesAt(d, kind, ref, evId) {
+    return entries().filter(function (e) {
+      if (e.date !== d || e.kind !== kind) return false;
+      if (e.evId) return !!evId && e.evId === evId;
+      return (e.ref || "") === (ref || "");
+    }).sort(function (a, b) { return a.created - b.created; });
   }
-  function hasEntry(d, kind, ref) { return entriesAt(d, kind, ref).length > 0; }
+  function hasEntry(d, kind, ref, evId) { return entriesAt(d, kind, ref, evId).length > 0; }
   function entryTitle(e) {
     if (e.kind === "gym") { var w = findW(e.ref); return "Зал" + (w ? ": " + w.title : (e.title ? ": " + e.title : "")); }
     if (e.kind === "team") return "Тренировка команды";
     if (e.kind === "game") { var g = gameOf(e); return g ? g.title : (e.title || "Игра"); }
     return e.title || "Запись";
   }
-  function gameOf(e) { for (var i = 0; i < GAMES.length; i++) if ("g" + GAMES[i].date === e.ref && GAMES[i].date === e.date) return GAMES[i]; return null; }
+  function gameOf(e) {
+    var x = e.evId ? Cal.byId(e.evId) : null;
+    if (!x) Cal.forDate(e.date).forEach(function (c) { if (!x && c.kind === "game" && c.ref === e.ref) x = c; });
+    if (x) return { title: x.title, tour: x.tour };
+    return e.snap && e.snap.title ? { title: e.snap.title, tour: e.snap.tour } : null;
+  }
 
   // ---------- модель записи ----------
-  function blank(date, kind, ref) {
+  function blank(date, kind, ref, evId, snap) {
     var e = { id: uid(), date: date, kind: kind, ref: ref || "", title: "", feel: { mood: null, energy: null, sleep: null, pain: null, rpe: null }, bw: "", process: "", notes: "", ex: [], created: Date.now(), updated: Date.now() };
+    if (evId) { e.evId = evId; e.snap = snap || null; }
     if (kind === "gym" && ref) e.ex = prefill(ref);
     return e;
   }
@@ -112,9 +122,9 @@ var Diary = (function () {
     S.draft = null; S.view = "cal"; S.delAsk = false; S.parsed = null; S.showEx = false; stopVoice();
     if (e) { S.sel = e.date; S.month = e.date.slice(0, 7); }
   }
-  function openEvent(d, kind, ref) {
-    var ex = entriesAt(d, kind, ref);
-    S.draft = ex.length ? ex[0] : blank(d, kind, ref);
+  function openEvent(d, kind, ref, evId) {
+    var ex = entriesAt(d, kind, ref, evId), cx = evId ? Cal.byId(evId) : null;
+    S.draft = ex.length ? ex[0] : blank(d, kind, ref, evId, cx ? { title: cx.title, place: cx.place, tour: cx.tour || "" } : null);
     S.view = "edit"; S.parsed = null; S.delAsk = false; S.showEx = false;
     S.month = d.slice(0, 7); S.sel = d;
   }
@@ -364,7 +374,7 @@ var Diary = (function () {
     if (!S.sel) S.sel = t;
     var ym = S.month.split("-").map(Number), first = Date.UTC(ym[0], ym[1] - 1, 1);
     var lead0 = (new Date(first).getUTCDay() + 6) % 7, dim = new Date(Date.UTC(ym[0], ym[1], 0)).getUTCDate();
-    var h = '<h2>Дневник тренировок</h2>' + backupBanner() + subnav();
+    var h = '<h2>Дневник тренировок</h2>' + backupBanner() + subnav() + Cal.html(true);
     h += '<div class="mnav"><button class="ghost" data-dact="mon" data-s="-1" aria-label="Предыдущий месяц">‹</button><div class="mt">' + MONTHS[ym[1] - 1] + " " + ym[0] + '</div><button class="ghost" data-dact="mon" data-s="1" aria-label="Следующий месяц">›</button></div>';
     h += '<div class="cgrid">';
     ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"].forEach(function (d) { h += '<div class="ch">' + d + "</div>"; });
@@ -373,11 +383,11 @@ var Diary = (function () {
       var ds = ym[0] + "-" + String(ym[1]).padStart(2, "0") + "-" + String(d).padStart(2, "0");
       var ev = eventsFor(ds), ents = entries().filter(function (e) { return e.date === ds; }), dots = "", linked = {};
       ev.forEach(function (x) {
-        var has = hasEntry(ds, x.kind, x.ref);
-        if (has) linked[x.kind + "|" + x.ref] = 1;
+        var es0 = entriesAt(ds, x.kind, x.ref, x.evId), has = es0.length > 0;
+        es0.forEach(function (e) { linked[e.id] = 1; });
         dots += '<i class="dt' + (has ? " f" : "") + '" style="--c:' + KCOL[x.kind] + '"></i>';
       });
-      ents.forEach(function (e) { if (!linked[e.kind + "|" + (e.ref || "")]) { dots += '<i class="dt f" style="--c:' + KCOL[e.kind] + '"></i>'; linked[e.kind + "|" + (e.ref || "")] = 1; } });
+      ents.forEach(function (e) { if (!linked[e.id]) { dots += '<i class="dt f" style="--c:' + KCOL[e.kind] + '"></i>'; linked[e.id] = 1; } });
       h += '<button class="cc' + (ds === t ? " today" : "") + (ds === S.sel ? " sel" : "") + '" data-dact="day" data-d="' + ds + '" aria-label="' + dayLabel(ds) + (ents.length ? ", есть запись" : "") + '"><span class="n">' + d + '</span><span class="ds">' + dots + "</span>" + (ents.length ? '<span class="chk">✓</span>' : "") + "</button>";
     }
     h += "</div>";
@@ -387,12 +397,12 @@ var Diary = (function () {
     h += '<div class="wk" style="margin-top:6px">' + dayLabel(S.sel) + (S.sel === t ? " · сегодня" : "") + "</div>";
     var shown = {};
     ev2.forEach(function (x) {
-      var es = entriesAt(S.sel, x.kind, x.ref);
+      var es = entriesAt(S.sel, x.kind, x.ref, x.evId);
       es.forEach(function (e) { shown[e.id] = 1; });
       h += '<div class="dcard" style="--c:' + KCOL[x.kind] + '"><div class="row" style="gap:6px;margin-bottom:4px"><span class="kind" style="background:' + KCOL[x.kind] + ';color:#062022">' + KINDS[x.kind].toUpperCase() + '</span><span class="dim small">' + x.time + '</span></div>' +
         '<div style="font-weight:800;font-size:18px;line-height:1.25">' + esc(x.title) + '</div><div class="dim small">' + esc(x.place) + "</div>";
       if (es.length) es.forEach(function (e) { h += '<button class="ghost full okb" data-dact="open" data-id="' + e.id + '">✓ Запись: ' + esc(summary(e)) + " · открыть</button>"; });
-      else h += '<button class="ghost pri full" style="margin-top:8px" data-dact="ev" data-d="' + S.sel + '" data-kind="' + x.kind + '" data-ref="' + esc(x.ref) + '">Записать результаты</button>';
+      else h += '<button class="ghost pri full" style="margin-top:8px" data-dact="ev" data-d="' + S.sel + '" data-kind="' + x.kind + '" data-ref="' + esc(x.ref) + '" data-evid="' + esc(x.evId || "") + '">Записать результаты</button>';
       h += "</div>";
     });
     ents2.forEach(function (e) {
@@ -451,9 +461,9 @@ var Diary = (function () {
       h += '<label class="fl">Тренировка по программе<select class="txt" data-f="wid"><option value="">Без программы (своя)</option>' + WORKOUTS.map(function (w) { return '<option value="' + w.id + '"' + (w.id === e.ref ? " selected" : "") + ">" + esc(w.title) + "</option>"; }).join("") + "</select></label>";
       if (!e.ref) h += '<label class="fl">Название<input type="text" class="txt" value="' + esc(e.title) + '" data-f="title" placeholder="Например: кардио + растяжка"></label>';
     } else if (e.kind === "game") {
-      var gs = GAMES.filter(function (g) { return g.date === e.date; });
-      if (gs.length) h += '<label class="fl">Игра<select class="txt" data-f="gref"><option value="">Другая игра</option>' + gs.map(function (g) { return '<option value="g' + g.date + '"' + (e.ref === "g" + g.date ? " selected" : "") + ">" + esc(g.title + " (" + g.tour + ")") + "</option>"; }).join("") + "</select></label>";
-      if (!e.ref) h += '<label class="fl">Название<input type="text" class="txt" value="' + esc(e.title) + '" data-f="title" placeholder="Сумерки — …"></label>';
+      var gs = Cal.forDate(e.date).filter(function (g) { return g.kind === "game"; });
+      if (gs.length) h += '<label class="fl">Игра<select class="txt" data-f="gref"><option value="">Другая игра</option>' + gs.map(function (g) { var sel = e.evId ? e.evId === g.id : e.ref === g.ref; return '<option value="' + esc(g.id) + '"' + (sel ? " selected" : "") + ">" + esc(g.title + " (" + g.tour + ")") + "</option>"; }).join("") + "</select></label>";
+      if (!e.ref) h += '<label class="fl">Название<input type="text" class="txt" value="' + esc(e.title) + '" data-f="title" placeholder="Команда 1 — Команда 2"></label>';
     } else if (e.kind === "other") {
       h += '<label class="fl">Название<input type="text" class="txt" value="' + esc(e.title) + '" data-f="title" placeholder="Например: ГТО, бег, растяжка"></label>';
     }
@@ -628,14 +638,14 @@ var Diary = (function () {
     if (!t) return;
     var a = t.getAttribute("data-dact"), d = t.dataset, e = S.draft;
     if (a === "mic") { ev.preventDefault(); if (V.active && V.id === d.t) stopVoice(); else startVoice(d.t); return; }
-    if (a === "ev") { openEvent(d.d, d.kind, d.ref); S.msg = ""; hooks.goTab(); return; }
+    if (a === "ev") { openEvent(d.d, d.kind, d.ref, d.evid || ""); S.msg = ""; hooks.goTab(); return; }
     if (a === "view") { S.view = d.v; S.msg = ""; S.imp = null; S.clrAsk = false; rr(true); return; }
     if (a === "mon") { var p = S.month.split("-").map(Number), n = new Date(Date.UTC(p[0], p[1] - 1 + Number(d.s), 1)); S.month = n.toISOString().slice(0, 7); rr(false); return; }
     if (a === "day") { S.sel = d.d; keepScroll(function () {}); return; }
     if (a === "open") { var en = db.entries[d.id]; if (!en) return; if (S.view === "edit") leaveEditor(); S.draft = en; S.view = "edit"; S.msg = ""; S.parsed = null; S.delAsk = false; S.showEx = false; hooks.goTab(); return; }
     if (a === "new") { S.draft = blank(d.d, d.kind, ""); S.view = "edit"; S.msg = ""; S.parsed = null; S.showEx = false; rr(true); return; }
     if (a === "back") { leaveEditor(); S.msg = ""; rr(true); return; }
-    if (a === "kind") { keepScroll(function () { e.kind = d.kind; e.ref = ""; if (d.kind === "gym") e.ex = e.ex.length ? e.ex : []; commit(); }); return; }
+    if (a === "kind") { keepScroll(function () { e.kind = d.kind; e.ref = ""; delete e.evId; delete e.snap; if (d.kind === "gym") e.ex = e.ex.length ? e.ex : []; commit(); }); return; }
     if (a === "clr") { keepScroll(function () { e.feel[d.k] = null; commit(); }); return; }
     if (a === "showex") { keepScroll(function () { S.showEx = true; }); return; }
     if (a === "setadd") { keepScroll(function () { e.ex[+d.i].sets.push({ r: "", w: "" }); }); return; }
@@ -701,13 +711,13 @@ var Diary = (function () {
     var t = ev.target; if (!t || !t.getAttribute) return;
     var f = t.getAttribute("data-f"); if (!f) return;
     var e = S.draft;
-    if (f === "date" && e) { if (t.value) { e.date = t.value; S.sel = t.value; S.month = t.value.slice(0, 7); e.ref = e.kind === "game" && e.ref !== "g" + t.value ? "" : e.ref; commit(); hooks.rerender(false); } }
+    if (f === "date" && e) { if (t.value) { e.date = t.value; S.sel = t.value; S.month = t.value.slice(0, 7); if (e.evId) { delete e.evId; delete e.snap; if (e.kind === "game") e.ref = ""; } else if (e.kind === "game" && e.ref !== "g" + t.value) e.ref = ""; commit(); hooks.rerender(false); } }
     else if (f === "wid" && e) {
       var emptySets = !e.ex.some(function (x) { return x.sets.some(function (s) { return String(s.r).trim() || String(s.w).trim(); }); });
       e.ref = t.value;
       if (emptySets) e.ex = t.value ? prefill(t.value) : [];
       commit(); keepScroll(function () {});
-    } else if (f === "gref" && e) { e.ref = t.value; commit(); keepScroll(function () {}); }
+    } else if (f === "gref" && e) { var gx = t.value ? Cal.byId(t.value) : null; e.ref = gx ? gx.ref : ""; if (gx) { e.evId = gx.id; e.snap = { title: gx.title, place: gx.place, tour: gx.tour || "" }; } else { delete e.evId; delete e.snap; } commit(); keepScroll(function () {}); }
     else if (f === "progEx") { S.progEx = t.value; S.progMet = ""; keepScroll(function () {}); }
     else if (f === "impfile" && t.files && t.files[0]) { readImport(t.files[0]); }
   });
@@ -716,8 +726,9 @@ var Diary = (function () {
   return {
     html: html,
     setHooks: function (h) { for (var k in h) hooks[k] = h[k]; },
-    openEvent: function (d, kind, ref) { openEvent(d, kind, ref); S.msg = ""; },
-    has: function (d, kind, ref) { return hasEntry(d, kind, ref); },
+    openEvent: function (d, kind, ref, evId) { openEvent(d, kind, ref, evId); S.msg = ""; },
+    has: function (d, kind, ref, evId) { return hasEntry(d, kind, ref, evId); },
+    view: function () { return S.view; },
     stop: stopVoice,
     _db: function () { return db; },
     _parse: function (t, ex) { return parseSpeech(t, ex || []); }
